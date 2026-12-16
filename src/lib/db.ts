@@ -1,4 +1,5 @@
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
+import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -22,14 +23,25 @@ export type Booking = {
   created_at: string;
 };
 
-const g = globalThis as unknown as { __db?: Database.Database };
+const g = globalThis as unknown as { __db?: DatabaseSync };
 
-export function db(): Database.Database {
+/**
+ * Database location: DATA_DIR env, else ./data locally.
+ * On Vercel the filesystem is read-only except /tmp, which is temporary —
+ * use a host with a persistent disk (or DATA_DIR on a volume) to keep bookings.
+ */
+function dataDir(): string {
+  if (process.env.DATA_DIR) return process.env.DATA_DIR;
+  if (process.env.VERCEL) return path.join(os.tmpdir(), "hotel-data");
+  return path.join(process.cwd(), "data");
+}
+
+export function db(): DatabaseSync {
   if (g.__db) return g.__db;
-  const dir = path.join(process.cwd(), "data");
+  const dir = dataDir();
   fs.mkdirSync(dir, { recursive: true });
-  const d = new Database(path.join(dir, "hotel.db"));
-  d.pragma("journal_mode = WAL");
+  const d = new DatabaseSync(path.join(dir, "hotel.db"));
+  d.exec("PRAGMA journal_mode = WAL;");
   d.exec(`
     CREATE TABLE IF NOT EXISTS bookings (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -78,7 +90,7 @@ export function insertBooking(b: NewBooking): string {
   for (let attempt = 0; attempt < 5; attempt++) {
     const ref = makeRef();
     try {
-      stmt.run({ ...b, ref });
+      stmt.run({ ...b, ref } as Record<string, string | number | null>);
       return ref;
     } catch (e) {
       if (!String(e).includes("UNIQUE")) throw e;
@@ -88,18 +100,18 @@ export function insertBooking(b: NewBooking): string {
 }
 
 export function getByRef(ref: string): Booking | undefined {
-  return db().prepare("SELECT * FROM bookings WHERE ref = ?").get(ref) as Booking | undefined;
+  return db().prepare("SELECT * FROM bookings WHERE ref = ?").get(ref) as unknown as Booking | undefined;
 }
 
 export function listBookings(status?: string): Booking[] {
   if (status && status !== "all") {
-    return db().prepare("SELECT * FROM bookings WHERE status = ? ORDER BY id DESC LIMIT 500").all(status) as Booking[];
+    return db().prepare("SELECT * FROM bookings WHERE status = ? ORDER BY id DESC LIMIT 500").all(status) as unknown as Booking[];
   }
-  return db().prepare("SELECT * FROM bookings ORDER BY id DESC LIMIT 500").all() as Booking[];
+  return db().prepare("SELECT * FROM bookings ORDER BY id DESC LIMIT 500").all() as unknown as Booking[];
 }
 
 export function countsByStatus(): Record<string, number> {
-  const rows = db().prepare("SELECT status, COUNT(*) c FROM bookings GROUP BY status").all() as { status: string; c: number }[];
+  const rows = db().prepare("SELECT status, COUNT(*) c FROM bookings GROUP BY status").all() as unknown as { status: string; c: number }[];
   return Object.fromEntries(rows.map((r) => [r.status, r.c]));
 }
 

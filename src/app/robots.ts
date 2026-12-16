@@ -1,0 +1,6 @@
+import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/data/hotel";
+
+export default function robots(): MetadataRoute.Robots {
+  return { rules: { userAgent: "*", allow: "/", disallow: ["/admin", "/api", "/book/success"] }, sitemap: `${SITE_URL}/sitemap.xml` };
+}
